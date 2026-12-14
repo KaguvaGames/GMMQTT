@@ -1,0 +1,10 @@
+{
+  "$GMScript":"v1",
+  "%Name":"GMMQTT_API",
+  "isCompatibility":false,
+  "isDnD":false,
+  "name":"GMMQTT_API",
+  "parent":{"name":"ExtensionCore","path":"folders/ExtensionCore.yy",},
+  "resourceType":"GMScript",
+  "resourceVersion":"2.0",
+}

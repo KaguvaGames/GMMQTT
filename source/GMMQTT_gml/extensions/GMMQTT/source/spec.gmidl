@@ -1,0 +1,467 @@
+[gml_api]
+module GMMQTT;
+
+// GMMQTT: an MQTT client for GameMaker. MQTT 3.1.1 and 5.0 over TCP, TLS, WebSockets and secure WebSockets
+// (mqtt://, mqtts://, ws://, wss://). Its own client, written for this extension: C++17 with mbedTLS 3.6 for TLS on
+// Windows, macOS, Linux, Android and iOS, and a JavaScript client over the browser's WebSocket on HTML5 (ws:// and
+// wss:// only: browsers can't open TCP sockets).
+//
+// A client is an integer > 0 (mqtt_create). Each client runs on its own network thread and keeps its connection by
+// itself: keep-alive pings, QoS 1 and 2 hand-shakes, resending unacknowledged messages after a reconnect, reconnecting
+// with a growing delay (auto_reconnect) and subscribing again when the broker forgot the session (resubscribe).
+//
+// Everything that happens on the network reaches GML through callbacks, queued and called on the game's thread on a
+// later frame, in the order it happened:
+//  - on_status(MqttStatus): the connection's state changed (connecting, connected, lost, waiting to reconnect...).
+//  - on_message(MqttMessage): a message arrived on a subscription.
+//  - the optional callback of mqtt_publish*, mqtt_subscribe* and mqtt_unsubscribe* is called exactly once with the
+//    broker's answer (or the reason it never came).
+// A message payload that a string can't carry (it holds a 0 byte or is not UTF-8) waits under a payload handle: copy
+// it with mqtt_payload_read in the callback (unread payloads are dropped after 60 seconds).
+//
+// Functions that act at once return an MqttResult (0 = done, < 0 = why not); mqtt_last_error() has the details.
+
+// ============================================================
+// Enums
+// ============================================================
+
+// Results of the functions (negative values) and of the callbacks' `result` field
+[global, bind = typed_gml]
+enum MqttResult
+{
+    Ok = 0,
+    InvalidClient = -1,     // the client id is unknown or destroyed
+    InvalidArgument = -2,   // bad URL, topic, QoS, option... (mqtt_last_error says which)
+    NotConnected = -3,      // not connected and the offline queue is off or full
+    QueueFull = -4,         // too many messages wait to be sent (MqttOptions.max_queued)
+    Unsupported = -5,       // not on this platform (TCP or TLS on HTML5) or not with this MQTT version
+    TooLarge = -6,          // the packet is larger than the broker's maximum packet size
+    Failed = -7,            // the broker refused (see reason_code) or the operation failed
+    Cancelled = -8,         // the client was disconnected or destroyed before the broker answered
+    Timeout = -9            // the broker never answered
+}
+
+// MqttStatus.state, mqtt_get_state
+[global, bind = typed_gml]
+enum MqttState
+{
+    Disconnected = 0,       // not connected and not trying (new client, after mqtt_disconnect, or gave up)
+    Connecting = 1,         // opening the socket, TLS or WebSocket hand-shake, waiting for CONNACK
+    Connected = 2,
+    WaitingToReconnect = 3, // the connection was lost or refused; it tries again after MqttStatus.reconnect_ms
+    Disconnecting = 4       // mqtt_disconnect: sending what's queued and DISCONNECT
+}
+
+// MqttOptions.version
+[global, bind = typed_gml]
+enum MqttVersion
+{
+    V311 = 4,
+    V5 = 5
+}
+
+// MqttSubscribeOptions.retain_handling (MQTT 5)
+[global, bind = typed_gml]
+enum MqttRetainHandling
+{
+    SendOnSubscribe = 0,     // send retained messages on every subscribe (the default, and MQTT 3.1.1's behaviour)
+    SendIfNew = 1,           // only if the subscription did not exist
+    DontSend = 2
+}
+
+// ============================================================
+// Options
+// ============================================================
+
+// mqtt_create: every field is optional
+[global]
+class `[[MqttOptions]]` prototype Object
+{
+    // Client identifier. Default "": MQTT 5 brokers assign one (MqttStatus.assigned_client_id); for MQTT 3.1.1 a random
+    // "gmmqtt-xxxxxxxx" is used. Give a fixed one to keep a session (clean_start false)
+    [field, type_hint = `string?`]
+    property client_id : gmval { get; set; }
+
+    // MqttVersion.V5 (default) or MqttVersion.V311
+    [field, type_hint = `MqttVersion?`]
+    property version : gmval { get; set; }
+
+    // true (default): start a new session. false: resume the broker's session (subscriptions and queued QoS 1/2
+    // messages are kept while offline; needs a fixed client_id, and session_expiry > 0 with MQTT 5)
+    [field, type_hint = `bool?`]
+    property clean_start : gmval { get; set; }
+
+    // Seconds between keep-alive pings when nothing else is sent. Default 60, 0 = off, at most 65535
+    [field, type_hint = `int32?`]
+    property keep_alive : gmval { get; set; }
+
+    // MQTT 5: how long the broker keeps the session after the connection closes, in seconds. Default 0
+    // (0xFFFFFFFF = never expires)
+    [field, type_hint = `real?`]
+    property session_expiry : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property username : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property password : gmval { get; set; }
+
+    // How long a connection attempt may take (socket, TLS, WebSocket and CONNACK), in milliseconds. Default 10000
+    [field, type_hint = `int32?`]
+    property connect_timeout_ms : gmval { get; set; }
+
+    // true (default): reconnect by itself after a lost connection or a failed attempt, waiting reconnect_min_ms,
+    // then twice as long each time up to reconnect_max_ms. Refusals that can't change (bad user name or password,
+    // not authorized, banned, unsupported version) stop it: the state becomes Disconnected
+    [field, type_hint = `bool?`]
+    property auto_reconnect : gmval { get; set; }
+
+    // Default 1000
+    [field, type_hint = `int32?`]
+    property reconnect_min_ms : gmval { get; set; }
+
+    // Default 30000
+    [field, type_hint = `int32?`]
+    property reconnect_max_ms : gmval { get; set; }
+
+    // true (default): after a reconnect into a new session (session_present false), subscribe again to every topic
+    // that was subscribed (their callbacks are not called again)
+    [field, type_hint = `bool?`]
+    property resubscribe : gmval { get; set; }
+
+    // How many publishes may wait while not connected or while the broker's receive window is full. Default 1000,
+    // 0 = refuse with NotConnected when not connected
+    [field, type_hint = `int32?`]
+    property max_queued : gmval { get; set; }
+
+    // Last will: published by the broker if this client vanishes without mqtt_disconnect
+    [field, type_hint = `string?`]
+    property will_topic : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property will_payload : gmval { get; set; }
+
+    // Default 0
+    [field, type_hint = `int32?`]
+    property will_qos : gmval { get; set; }
+
+    // Default false
+    [field, type_hint = `bool?`]
+    property will_retain : gmval { get; set; }
+
+    // MQTT 5: seconds the broker waits before publishing the will (a reconnect within that time cancels it)
+    [field, type_hint = `real?`]
+    property will_delay : gmval { get; set; }
+
+    // MQTT 5: seconds the will stays retained / queued
+    [field, type_hint = `real?`]
+    property will_message_expiry : gmval { get; set; }
+
+    // MQTT 5: CONNECT user properties: [name0, value0, name1, value1, ...]
+    [field, type_hint = `string[]?`]
+    property user_properties : gmval { get; set; }
+
+    // MQTT 5: how many QoS 1/2 messages the broker may send before this client acknowledges them. Default 65535
+    [field, type_hint = `int32?`]
+    property receive_maximum : gmval { get; set; }
+
+    // MQTT 5: the largest packet this client accepts, in bytes (the broker drops larger messages for it).
+    // Default 0 = no limit (MQTT's own limit, 256 MB)
+    [field, type_hint = `real?`]
+    property maximum_packet_size : gmval { get; set; }
+
+    // MQTT 5: how many topic aliases the broker may use toward this client. Default 16, 0 = none
+    [field, type_hint = `int32?`]
+    property topic_alias_maximum : gmval { get; set; }
+
+    // mqtts:// and wss://: check the broker's certificate and host name. Default true. false accepts any certificate
+    // (only for tests: anyone in the middle can read and change the traffic). Ignored on HTML5: the browser checks
+    [field, type_hint = `bool?`]
+    property tls_verify : gmval { get; set; }
+
+    // Certificate authorities to trust, PEM text (one or more certificates). Default: the system's trusted roots
+    [field, type_hint = `string?`]
+    property tls_ca_pem : gmval { get; set; }
+
+    // The same, read from a file (a path GML can read, e.g. working_directory + "ca.crt")
+    [field, type_hint = `string?`]
+    property tls_ca_file : gmval { get; set; }
+
+    // Client certificate for brokers that require one (mutual TLS), PEM text, and its private key (PEM, unencrypted
+    // or with tls_key_password)
+    [field, type_hint = `string?`]
+    property tls_cert_pem : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property tls_key_pem : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property tls_key_password : gmval { get; set; }
+
+    // Host name to send (SNI) and to check in the certificate, when it is not the URL's host
+    [field, type_hint = `string?`]
+    property tls_server_name : gmval { get; set; }
+}
+
+// mqtt_publish / mqtt_publish_buffer: every field is optional
+[global]
+class `[[MqttPublishOptions]]` prototype Object
+{
+    // 0 (default), 1 or 2
+    [field, type_hint = `int32?`]
+    property qos : gmval { get; set; }
+
+    // The broker keeps the last retained message of a topic and sends it to new subscribers. Default false
+    [field, type_hint = `bool?`]
+    property retain : gmval { get; set; }
+
+    // MQTT 5 properties (ignored with MQTT 3.1.1)
+    // Seconds the broker keeps the message for subscribers that are offline
+    [field, type_hint = `real?`]
+    property message_expiry : gmval { get; set; }
+
+    // MIME type of the payload, e.g. "application/json"
+    [field, type_hint = `string?`]
+    property content_type : gmval { get; set; }
+
+    // Request / response: the topic the receiver should answer on, and data to match the answer to the request
+    [field, type_hint = `string?`]
+    property response_topic : gmval { get; set; }
+
+    [field, type_hint = `string?`]
+    property correlation_data : gmval { get; set; }
+
+    // true: the payload is UTF-8 text (payload format indicator 1). Default: not sent
+    [field, type_hint = `bool?`]
+    property payload_is_utf8 : gmval { get; set; }
+
+    // [name0, value0, name1, value1, ...]
+    [field, type_hint = `string[]?`]
+    property user_properties : gmval { get; set; }
+}
+
+// mqtt_subscribe / mqtt_subscribe_multiple: every field is optional
+[global]
+class `[[MqttSubscribeOptions]]` prototype Object
+{
+    // The highest QoS the broker should use toward this client for these topics. Default 0
+    [field, type_hint = `int32?`]
+    property qos : gmval { get; set; }
+
+    // MQTT 5: don't send this client the messages it publishes itself. Default false
+    [field, type_hint = `bool?`]
+    property no_local : gmval { get; set; }
+
+    // MQTT 5: keep the retain flag of forwarded messages. Default false
+    [field, type_hint = `bool?`]
+    property retain_as_published : gmval { get; set; }
+
+    // MQTT 5: MqttRetainHandling. Default SendOnSubscribe
+    [field, type_hint = `MqttRetainHandling?`]
+    property retain_handling : gmval { get; set; }
+
+    // MQTT 5: a number 1..268435455 that comes back in MqttMessage.subscription_ids of matching messages
+    [field, type_hint = `real?`]
+    property subscription_id : gmval { get; set; }
+}
+
+// ============================================================
+// Callback events
+// ============================================================
+
+// on_status(status) of mqtt_create
+[global]
+class `[[MqttStatus]]` prototype Object
+{
+    [field] property client : int32 { get; set; }
+    // MqttState
+    [field] property state : int32 { get; set; }
+    // The broker kept the session (only meaningful when state is Connected)
+    [field] property session_present : bool { get; set; }
+    // The broker's reason code: CONNACK's when connecting, DISCONNECT's when the broker closed the connection (MQTT 5);
+    // 0 = success / normal, -1 = none (the connection failed or was closed on this side)
+    [field] property reason_code : int32 { get; set; }
+    // Why the connection failed or was lost ("" when connected), e.g. "connection refused", "Not authorized (135)"
+    [field] property error : string { get; set; }
+    // WaitingToReconnect: milliseconds until the next attempt
+    [field] property reconnect_ms : int32 { get; set; }
+    // How many attempts failed in a row (0 once connected)
+    [field] property attempt : int32 { get; set; }
+    // MQTT version of the connection (4 = 3.1.1, 5)
+    [field] property version : int32 { get; set; }
+    // MQTT 5, Connected: the id the broker assigned when client_id was "" (else "")
+    [field] property assigned_client_id : string { get; set; }
+    // MQTT 5, Connected: what the broker allows (keep-alive it imposes, -1 if none; highest QoS; retain; largest
+    // packet, 0 = no limit; how many QoS 1/2 messages may be in flight)
+    [field] property server_keep_alive : int32 { get; set; }
+    [field] property maximum_qos : int32 { get; set; }
+    [field] property retain_available : bool { get; set; }
+    [field] property maximum_packet_size : real { get; set; }
+    [field] property receive_maximum : int32 { get; set; }
+    // MQTT 5: the broker's reason string, if any
+    [field] property reason_string : string { get; set; }
+}
+
+// on_message(message) of mqtt_create
+[global]
+class `[[MqttMessage]]` prototype Object
+{
+    [field] property client : int32 { get; set; }
+    [field] property topic : string { get; set; }
+    // The payload as text, when it is UTF-8 without a 0 byte ("" otherwise: read it from `payload`)
+    [field] property text : string { get; set; }
+    // Payload handle for mqtt_payload_read when `text` can't carry it, else 0
+    [field] property payload : int32 { get; set; }
+    // Payload size in bytes
+    [field] property size : int32 { get; set; }
+    [field] property qos : int32 { get; set; }
+    [field] property retain : bool { get; set; }
+    // The broker resent it (QoS 1: may be a duplicate)
+    [field] property dup : bool { get; set; }
+    // MQTT 5 properties ("" / -1 / [] when absent)
+    [field] property content_type : string { get; set; }
+    [field] property response_topic : string { get; set; }
+    [field] property correlation_data : string { get; set; }
+    // 0 = bytes, 1 = UTF-8 text, -1 = not given
+    [field] property payload_format : int32 { get; set; }
+    // Seconds left before it expires, -1 = none
+    [field] property message_expiry : real { get; set; }
+    // The subscription_id of every matching subscription
+    [field, type_hint = `real[]`]
+    property subscription_ids : gmval { get; set; }
+    // [name0, value0, name1, value1, ...]
+    [field, type_hint = `string[]`]
+    property user_properties : gmval { get; set; }
+}
+
+// callback(result) of mqtt_publish / mqtt_publish_buffer: QoS 0 when the message is written to the socket, QoS 1 at
+// PUBACK, QoS 2 at PUBCOMP
+[global]
+class `[[MqttPublishResult]]` prototype Object
+{
+    [field] property client : int32 { get; set; }
+    // The id the call returned
+    [field] property request : int32 { get; set; }
+    // true: delivered to the broker (and accepted, with MQTT 5)
+    [field] property ok : bool { get; set; }
+    // MqttResult: Ok, Failed (the broker's reason_code >= 128), Cancelled, TooLarge
+    [field] property result : int32 { get; set; }
+    // MQTT 5: PUBACK / PUBREC / PUBCOMP reason code (0 = success, 16 = no matching subscribers); -1 = none
+    [field] property reason_code : int32 { get; set; }
+    [field] property error : string { get; set; }
+}
+
+// callback(result) of mqtt_subscribe / mqtt_subscribe_multiple / mqtt_unsubscribe / mqtt_unsubscribe_multiple
+[global]
+class `[[MqttSubscribeResult]]` prototype Object
+{
+    [field] property client : int32 { get; set; }
+    [field] property request : int32 { get; set; }
+    // true: every topic was accepted
+    [field] property ok : bool { get; set; }
+    // MqttResult: Ok, Failed (some topic was refused), Cancelled, Timeout
+    [field] property result : int32 { get; set; }
+    // One per topic, in order. Subscribe: the QoS granted (0, 1, 2) or an error >= 128 (128 = refused; MQTT 5 adds 135
+    // not authorized, 143 bad filter, 151 quota...). Unsubscribe: 0 = done, 17 = there was no such subscription
+    // (MQTT 5; 3.1.1 brokers don't say, so 0) or an error >= 128
+    [field, type_hint = `real[]`]
+    property reason_codes : gmval { get; set; }
+    [field] property error : string { get; set; }
+}
+
+// ============================================================
+// Extension
+// ============================================================
+
+// "GMMQTT <version> (mbedTLS <version>)" / "GMMQTT <version> (HTML5)"
+[global, bind = typed_gml]
+function mqtt_version() : string;
+
+// Why the last call that returned a negative MqttResult failed ("" after a success)
+[global, bind = typed_gml]
+function mqtt_last_error() : string;
+
+// Destroys every client (no callbacks after this) and drops unread payloads. Called by itself at game end
+[global, finish_fn, bind = typed_gml]
+function mqtt_shutdown() : unit;
+
+// Copies a payload (MqttMessage.payload) into a buffer at offset and frees it. Returns the bytes copied; -1 if the
+// handle is unknown (already read, freed or older than 60 s); below -1 if it doesn't fit: -(result) bytes are needed
+// (the payload is kept: resize the buffer and read again)
+[global, bind = typed_gml]
+function mqtt_payload_read(payload : int32, [type_hint = buffer] dest : gmval, offset : int32) : int32;
+
+// Frees a payload without reading it. False if the handle is unknown
+[global, bind = typed_gml]
+function mqtt_payload_free(payload : int32) : bool;
+
+// true if `topic` matches the subscription `filter` (with + and # wildcards, $-topics only by explicit filters)
+[global, bind = typed_gml]
+function mqtt_topic_matches(filter : string, topic : string) : bool;
+
+// ============================================================
+// Clients
+// ============================================================
+
+// Makes a client for a broker URL: mqtt://host[:1883], mqtts://host[:8883], ws://host[:80]/path, wss://host[:443]/path
+// (the path defaults to /mqtt; tcp://, ssl:// and tls:// are accepted too). It does not connect yet: call
+// mqtt_connect. Returns the client (> 0) or a negative MqttResult (InvalidArgument, Unsupported).
+// on_status(MqttStatus) is called at every change of state; on_message(MqttMessage) for every message received
+[global, bind = typed_gml]
+function mqtt_create(url : string, [type_hint = `MqttOptions?`] options : gmval, on_status : func, on_message : func) : int32;
+
+// Starts connecting (or reconnects now, when WaitingToReconnect). Returns an MqttResult
+[global, bind = typed_gml]
+function mqtt_connect(client : int32) : int32;
+
+// Sends what is already queued, then DISCONNECT, and closes; no reconnects until mqtt_connect. reason_code (MQTT 5):
+// 0 = normal (the broker drops the will), 4 = disconnect with will message. Publishes still queued and requests
+// without an answer get their callback with Cancelled. Returns an MqttResult
+[global, bind = typed_gml]
+function mqtt_disconnect(client : int32, reason_code : int32) : int32;
+
+// Closes the connection at once (no DISCONNECT: the broker publishes the will) and frees the client. Callbacks still
+// waiting are called with Cancelled; on_status and on_message are not called again. Returns an MqttResult
+[global, bind = typed_gml]
+function mqtt_destroy(client : int32) : int32;
+
+// MqttState, or a negative MqttResult for an unknown client
+[global, bind = typed_gml]
+function mqtt_get_state(client : int32) : int32;
+
+[global, bind = typed_gml]
+function mqtt_is_connected(client : int32) : bool;
+
+// Publishes waiting to be sent or acknowledged (queued + in flight), or a negative MqttResult
+[global, bind = typed_gml]
+function mqtt_get_pending(client : int32) : int32;
+
+// ============================================================
+// Publish / subscribe
+// ============================================================
+
+// Publishes a text payload (UTF-8). Returns a request id (> 0) or a negative MqttResult. While not connected the
+// message waits in the offline queue (MqttOptions.max_queued) and is sent after connecting.
+// callback(MqttPublishResult), optional, is called exactly once
+[global, bind = typed_gml]
+function mqtt_publish(client : int32, topic : string, payload : string, [type_hint = `MqttPublishOptions?`] options : gmval, [type_hint = `func?`] callback : gmval) : int32;
+
+// Publishes `size` bytes of a buffer, from offset (binary payloads). The bytes are copied before it returns
+[global, bind = typed_gml]
+function mqtt_publish_buffer(client : int32, topic : string, [type_hint = buffer] buffer : gmval, offset : int32, size : int32, [type_hint = `MqttPublishOptions?`] options : gmval, [type_hint = `func?`] callback : gmval) : int32;
+
+// Subscribes to a topic filter (+ = one level, # = all levels below; $share/group/filter for shared subscriptions).
+// Returns a request id (> 0) or a negative MqttResult. When not connected it is sent after connecting.
+// callback(MqttSubscribeResult), optional, is called exactly once
+[global, bind = typed_gml]
+function mqtt_subscribe(client : int32, filter : string, [type_hint = `MqttSubscribeOptions?`] options : gmval, [type_hint = `func?`] callback : gmval) : int32;
+
+// Subscribes to several filters in one request, with the same options
+[global, bind = typed_gml]
+function mqtt_subscribe_multiple(client : int32, [type_hint = `string[]`] filters : gmval, [type_hint = `MqttSubscribeOptions?`] options : gmval, [type_hint = `func?`] callback : gmval) : int32;
+
+[global, bind = typed_gml]
+function mqtt_unsubscribe(client : int32, filter : string, [type_hint = `func?`] callback : gmval) : int32;
+
+[global, bind = typed_gml]
+function mqtt_unsubscribe_multiple(client : int32, [type_hint = `string[]`] filters : gmval, [type_hint = `func?`] callback : gmval) : int32;

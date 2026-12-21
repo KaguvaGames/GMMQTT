@@ -273,6 +273,11 @@ After changing `spec.gmidl`:
    patches ExtensionCore's HTML5 callback bugs.
 3. Update `GMMQTT.js` by hand to match.
 
+## Support
+
+GMMQTT is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
+
 ## Licences
 
 - GMMQTT: free to use, also in games you sell. Your game's credits must say "Uses GMMQTT by Kaguva Games". See [LICENSE](LICENSE).

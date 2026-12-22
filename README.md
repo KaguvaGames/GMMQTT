@@ -43,13 +43,13 @@ GMMQTT is its own client, written for this extension:
 
 ## Platforms
 
-| Platform | Binary | Status (Windows, macOS, HTML5 and iOS: 2026-12-09; Linux and Android: 2026-12-12) |
+| Platform | Binary | Status |
 |---|---|---|
 | Windows x64 | `GMMQTT.dll` (730 KB) | Built (VS 2022) and **autotested: 100/100 checks pass** (runtime 2024.14.4.268), against Mosquitto 2.1.2 on another LAN machine |
 | macOS (arm64 + x86_64) | `libGMMQTT.dylib` (2.0 MB) | Built and **autotested: 100/100 checks pass**, against a local Mosquitto 2.1.2 |
 | HTML5 | `GMMQTT.js` (shipped as `html5game/tph_GMMQTT.js`) | **Autotested in headless Edge: 88/88 checks pass** (3 skipped) over `ws://` against the Mosquitto above. Not tested: `wss://` in a browser (the test broker's certificate is self-signed) |
-| iOS (device arm64, simulator arm64/x86_64) | `iOSSourceFromMac/GMMQTT.zip` (xcframework) | Built (Mbed TLS compiled into the static library). Not run on a device |
-| Android (arm64-v8a, armeabi-v7a, x86_64) | `AndroidSource/libs/<ABI>/libGMMQTT.so` | Built with NDK r27 (16 KB pages, API 21+); adds the `INTERNET` permission. arm64 **autotested on an Android 15 emulator: 100/100 checks pass**, against Mosquitto 2.1.2 on its host. Not run on a real phone; armeabi-v7a and x86_64 are built only |
+| iOS (device arm64, simulator arm64/x86_64) | `iOSSourceFromMac/GMMQTT.zip` (xcframework) | Built (Mbed TLS compiled into the static library). **Real iPhone 13: 92/92 checks pass** (2026-12-13, against the test broker over the LAN; iOS asks once for local network access) |
+| Android (arm64-v8a, armeabi-v7a, x86_64) | `AndroidSource/libs/<ABI>/libGMMQTT.so` | Built with NDK r27 (16 KB pages, API 21+); adds the `INTERNET` permission. arm64 **autotested on an Android 15 emulator: 100/100 checks pass**, against Mosquitto 2.1.2 on its host. **Real Pixel 9 (Android 17): 92/92 checks pass** (2026-12-22, against the demo's own broker inside the app, `GMMQTT_LOCAL_BROKER=1`). armeabi-v7a and x86_64 are built only |
 | Linux x64 | `libGMMQTT.so` (1.2 MB) | Built on Ubuntu 22.04 (needs glibc 2.34+ and libstdc++) and **autotested on Ubuntu 24.04: 101/101 checks pass** (runtime 2024.14.4.268), against a local Mosquitto 2.1.2 |
 | Consoles, GX.games | — | Not supported: every call returns `undefined` |
 
@@ -67,6 +67,17 @@ the will-on-destroy check (see HTML5 below). The checks cover:
 - TLS: a CA file, CA PEM text, an untrusted certificate, a wrong host name, `tls_verify` false, mutual TLS with and
   without a client certificate.
 - `ws://`, `wss://`, and a clean disconnect that waits for a QoS 2 ack.
+
+With `GMMQTT_LOCAL_BROKER=1` the demo runs its own small broker written in GML (`scr_mqtt_local_broker`) on 127.0.0.1
+and tests against it, so a phone needs nothing outside it: 92 checks, without the TLS and WebSocket ones.
+
+**Never tried:**
+
+- TLS, `wss://` and mutual TLS on the real phones. The Pixel ran with the in-app broker only, which has no TLS. The
+  iPhone ran against the LAN broker, but only on its TCP ports.
+- `wss://` in a browser.
+- armeabi-v7a and x86_64 Android devices.
+- A public broker over the internet.
 
 ## Repository layout
 
@@ -247,7 +258,7 @@ compliant": Apple wants at most 825 days), which the autotest expects.
 
 - Windows: `tools/windows/build_win.ps1`, then `tools/windows/mqtt_task.ps1`. It runs `mqtt_run.ps1` in the desktop
   session.
-- Mac: `bash tools/mac/gmmqtt_test_mac.sh`.
+- Mac: `bash tools/mac/gmmqtt_test_mac.sh` (`GMMQTT_LOCAL_BROKER=1 bash ...` uses the demo's own broker instead).
 - Linux: `bash tools/linux/gmmqtt_test_linux.sh` on the test machine. It starts its own broker on loopback and stops it
   afterwards.
 - Android: `tools/android/build_android_apk.ps1 -TestFiles <folder>`. Android has no environment variables, so that APK

@@ -65,7 +65,7 @@
   "option_android_orient_portrait_flipped":false,
   "option_android_package_company":"kaguva",
   "option_android_package_domain":"com",
-  "option_android_package_product":"mqttdemo",
+  "option_android_package_product":"gmmqtt",
   "option_android_permission_bluetooth":true,
   "option_android_permission_internet":true,
   "option_android_permission_network_state":false,

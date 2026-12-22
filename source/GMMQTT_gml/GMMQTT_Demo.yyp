@@ -114,6 +114,12 @@
     },
     {
       "id": {
+        "name": "scr_mqtt_local_broker",
+        "path": "scripts/scr_mqtt_local_broker/scr_mqtt_local_broker.yy"
+      }
+    },
+    {
+      "id": {
         "name": "obj_mqtt_app",
         "path": "objects/obj_mqtt_app/obj_mqtt_app.yy"
       }
@@ -140,6 +146,12 @@
       "id": {
         "name": "obj_mqtt_tests",
         "path": "objects/obj_mqtt_tests/obj_mqtt_tests.yy"
+      }
+    },
+    {
+      "id": {
+        "name": "obj_mqtt_local_broker",
+        "path": "objects/obj_mqtt_local_broker/obj_mqtt_local_broker.yy"
       }
     },
     {

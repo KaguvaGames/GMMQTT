@@ -5,12 +5,12 @@ import json, os, re
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "source", "GMMQTT_gml")
 EVENTS = {"Create_0": (0, 0), "Step_0": (0, 3), "Draw_64": (64, 8), "CleanUp_0": (0, 12), "Other_3": (3, 7),
-          "Alarm_0": (0, 2), "Other_63": (63, 7)}
+          "Alarm_0": (0, 2), "Other_63": (63, 7), "Other_68": (68, 7)}
 OBJECTS = {"obj_mqtt_app": True, "obj_mqtt_menu": False, "obj_mqtt_chat": False, "obj_mqtt_iot": False,
-           "obj_mqtt_tests": False}
+           "obj_mqtt_tests": False, "obj_mqtt_local_broker": True}
 ROOMS = [("rm_mqtt_menu", ["obj_mqtt_app", "obj_mqtt_menu"]), ("rm_mqtt_chat", ["obj_mqtt_chat"]),
          ("rm_mqtt_iot", ["obj_mqtt_iot"]), ("rm_mqtt_tests", ["obj_mqtt_tests"])]
-SCRIPTS = {"scr_mqtt_demo": "folders/Demo/Scripts.yy"}
+SCRIPTS = {"scr_mqtt_demo": "folders/Demo/Scripts.yy", "scr_mqtt_local_broker": "folders/Demo/Scripts.yy"}
 
 
 def dump(path, data):

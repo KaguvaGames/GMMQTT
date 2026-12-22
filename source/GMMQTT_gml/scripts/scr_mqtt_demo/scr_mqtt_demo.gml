@@ -7,6 +7,8 @@
 //   GMMQTT_WS        ws:// port (9001)              GMMQTT_WSS   wss:// port (0 = skip)
 //   GMMQTT_AUTH      port that needs a user name (0 = skip), with GMMQTT_USER / GMMQTT_PASSWORD
 //   GMMQTT_MTLS      port that needs a client certificate (0 = skip)
+//   GMMQTT_LOCAL_BROKER=1   the demo runs its own small broker (scr_mqtt_local_broker) on 127.0.0.1:18830 and 18831
+//                    (password port) and uses it: no TLS or WebSocket tests. For phones, where nothing else may be used
 // Where there are neither (Android, iOS), lines NAME=value in gmmqtt_autotest_settings.txt, in the save folder or among
 // the included files; tools/android/build_android_apk.ps1 adds that file to its copy of the project, never to the repo.
 // TLS tests read gmmqtt_autotest_ca.crt (and _client.crt / _client.key for GMMQTT_MTLS) from the save folder (or the included files): the test
@@ -72,6 +74,19 @@ function mq_settings_load()
     global.mq_user = mq_setting("GMMQTT_USER", "");
     global.mq_password = mq_setting("GMMQTT_PASSWORD", "");
     global.mq_autotest = mq_setting("GMMQTT_AUTOTEST", "") != "";
+    global.mq_local_broker = !mq_is_browser() && mq_setting("GMMQTT_LOCAL_BROKER", "") != "";
+    if (global.mq_local_broker)
+    {
+        global.mq_host = "127.0.0.1";
+        global.mq_tcp = 18830;
+        global.mq_auth = 18831;
+        global.mq_user = "gmmqtt_test";
+        global.mq_password = "local-" + mq_random_hex(8);
+        global.mq_tls = 0;
+        global.mq_mtls = 0;
+        global.mq_ws = 0;
+        global.mq_wss = 0;
+    }
 }
 
 /// The demo pages' broker: mqtt:// on native platforms, ws:// in a browser (browsers can't open TCP sockets)

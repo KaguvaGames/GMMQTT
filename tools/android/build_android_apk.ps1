@@ -1,10 +1,11 @@
-param([string]$Out = "D:\gmmqtt_build\android", [string]$TestFiles = "")
+param([string]$Out = "$env:TEMP\GMMQTT\android", [string]$TestFiles = "")
 # Builds the GMMQTT demo APK on this laptop, from a COPY of the project (never the repo folder).
 #   powershell -ExecutionPolicy Bypass -File tools\android\build_android_apk.ps1 [-TestFiles <folder>]
 # -TestFiles: every file of that folder is added to the copy as an included file. Android has no environment variables,
 # so an autotest APK carries gmmqtt_autotest_settings.txt (lines NAME=value, the names at the top of scr_mqtt_demo) and
 # the throwaway broker's gmmqtt_autotest_ca.crt / _client.crt / _client.key. Never ship such an APK.
 #   On the Mac mini's emulator the host's loopback is 10.0.2.2: start the broker with GMMQTT_BIND=127.0.0.1.
+#   GMMQTT_LOCAL_BROKER=1 in that file makes the demo use its own broker in GML on 127.0.0.1 (no outside machine).
 # Output: <Out>\gmmqtt-debugkey-<yyyyMMdd-HHmm>.apk, a release build signed with Android's debug key.
 # Toolchain and the Gradle signing step: as in GMSensors' tools\android\build_android.ps1 (D:\Android: jdk17, sdk and
 # gm_user, a copy of GameMaker's user folder). Runtime 2024.14.4.268.
@@ -17,7 +18,7 @@ $stamp = Get-Date -Format "yyyyMMdd-HHmm"
 $src = "$Out\src_$stamp"
 New-Item -ItemType Directory -Force $src | Out-Null
 robocopy "$repo\source\GMMQTT_gml" $src /E /XD "$repo\source\GMMQTT_gml\extensions\GMMQTT\source" /NFL /NDL /NJH /NJS /NP | Out-Null
-$pkg = "com.kaguva.mqttdemo"
+$pkg = "com.kaguva.gmmqtt"
 if ($TestFiles) {
     New-Item -ItemType Directory -Force "$src\datafiles" | Out-Null
     $entries = Get-ChildItem $TestFiles -File | ForEach-Object {

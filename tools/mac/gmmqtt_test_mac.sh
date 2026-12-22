@@ -3,6 +3,7 @@
 # throwaway Mosquitto of ~/Github/GMMQTT_broker (tools/broker/: build_broker.sh, server.sh). Igor's .app signing fails over SSH (locked keychain),
 # but the game data and the extension are built by then.
 #     bash gmmqtt_test_mac.sh [host]        (default 127.0.0.1)
+#     GMMQTT_LOCAL_BROKER=1 bash gmmqtt_test_mac.sh   (the demo's own GML broker instead)
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 BROKER="${GMMQTT_BROKER_DIR:-$HOME/Github/GMMQTT_broker}"
@@ -32,10 +33,15 @@ rm -f "$SAVE"/gmmqtt_autotest_*
 cp "$BROKER/certs/ca.crt" "$SAVE/gmmqtt_autotest_ca.crt"
 cp "$BROKER/certs/client.crt" "$SAVE/gmmqtt_autotest_client.crt"
 cp "$BROKER/certs/client.key" "$SAVE/gmmqtt_autotest_client.key"
+if [ "${GMMQTT_LOCAL_BROKER:-}" = 1 ]; then   # the demo's own broker in GML (what phones use): no outside broker
+  open -n -W -a "$RT/mac/YoYo Runner.app" --env GMMQTT_AUTOTEST=1 --env GMMQTT_LOCAL_BROKER=1 \
+    --stdout "$OUT/runner.log" --stderr "$OUT/runner.log" --args -game "$GAME/game.ios" &
+else
 open -n -W -a "$RT/mac/YoYo Runner.app" --env GMMQTT_AUTOTEST=1 --env GMMQTT_HOST="$HOST" --env GMMQTT_TCP=1883 \
     --env GMMQTT_AUTH=1884 --env GMMQTT_USER=gmmqtt_test --env GMMQTT_PASSWORD="$(cat "$BROKER/password")" \
     --env GMMQTT_TLS=8883 --env GMMQTT_MTLS=8884 --env GMMQTT_WS=9101 --env GMMQTT_WSS=9543 \
     --stdout "$OUT/runner.log" --stderr "$OUT/runner.log" --args -game "$GAME/game.ios" &
+fi
 OPENPID=$!
 T=0
 while kill -0 $OPENPID 2>/dev/null && [ $T -lt 400 ]; do sleep 1; T=$((T + 1)); done

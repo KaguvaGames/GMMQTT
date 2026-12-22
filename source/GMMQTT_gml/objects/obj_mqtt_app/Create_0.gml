@@ -14,6 +14,7 @@ if (global.mq_autotest && !mq_is_browser() && file_exists(game_save_id + "gmmqtt
 autotest_started = false;
 autotest_frames = 0;
 
+if (global.mq_local_broker) instance_create_depth(0, 0, 0, obj_mqtt_local_broker);
 version = mqtt_version();
 if (is_undefined(version)) version = "GMMQTT is not available on this platform";
 if (global.mq_autotest) mq_log($"autotest start: {version}, broker {global.mq_host}, os={os_type}, browser={os_browser}");

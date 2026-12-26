@@ -25,6 +25,19 @@ WebSockets (`ws://`) and secure WebSockets (`wss://`). On HTML5 it uses the brow
 Events reach GML only through extgen callbacks. They are queued and called on the game's thread on a later frame, in
 the order they happened. There is no poll function.
 
+## When to use it
+
+**A good choice for:**
+
+- Games that talk to smart devices, sensors or services that already use MQTT, the common way for such devices to send messages.
+- Chat, presence and live events through a message server (a broker), with reconnection and a message when a player vanishes.
+
+**Better with something else:**
+
+- Fast movement in action games: every message goes through a broker. Use GameMaker's own UDP, or GMWebRTC between players.
+- A few messages to your own server: GameMaker's network functions or http_request need no broker to run.
+- Accounts, saved data and rules for each player: a broker only passes messages on. GMSupabase has all of those.
+
 ## The library: why our own client
 
 GMMQTT is its own client, written for this extension:
@@ -236,7 +249,7 @@ Broker settings come from environment variables, or URL parameters in a browser
 
 ## Testing
 
-The test broker is Mosquitto 2.1.2, built from source on the Mac mini (in `~/Github/GMMQTT_broker`, outside this
+The test broker is Mosquitto 2.1.2, built from source on a Mac (outside this
 repo), with static OpenSSL 3.5.10 and its built-in WebSockets. Its listeners:
 
 | Port | Listener |

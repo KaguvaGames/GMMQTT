@@ -277,8 +277,8 @@ compliant": Apple wants at most 825 days), which the autotest expects.
 - Android: `tools/android/build_android_apk.ps1 -TestFiles <folder>`. Android has no environment variables, so that APK
   carries the settings (`gmmqtt_autotest_settings.txt`, lines `NAME=value`) and the test certificates. Never ship it.
 - HTML5: export with Igor (`-- HTML5 zip`), serve the folder, open
-  `index.html?GMMQTT_AUTOTEST=1&GMMQTT_HOST=<broker>&GMMQTT_WS=<port>` and read the console. GameNetworkingSockets'
-  `tools/html5_check` does this with headless Edge.
+  `index.html?GMMQTT_AUTOTEST=1&GMMQTT_HOST=<broker>&GMMQTT_WS=<port>` and read the console, for example
+  in headless Edge.
 
 ## Building
 

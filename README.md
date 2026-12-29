@@ -299,10 +299,10 @@ After changing `spec.gmidl`:
 
 ## Support
 
-GMMQTT is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+GMMQTT is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva
 on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
 
 ## Licences
 
-- GMMQTT: free to use, also in games you sell. Your game's credits must say "Uses GMMQTT by Kaguva Games". See [LICENSE](LICENSE).
+- GMMQTT: free to use, also in games you sell. Your game's credits must say "Uses GMMQTT by Kaguva". See [LICENSE](LICENSE).
 - Mbed TLS 3.6.8: Apache-2.0 (`source/third_party/vendor/mbedtls/LICENSE`).
